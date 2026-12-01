@@ -64,3 +64,24 @@ def test_import_filtra_seletor_de_empresa_pela_quinzena_atual(client, db):
     assert "EMPRESA DENTRO DA QUINZENA" in resposta.text
     assert "EMPRESA FORA DA QUINZENA" not in resposta.text
     assert db.scalar(select(Audiencia).where(Audiencia.nome_cliente == "Fulano de Tal")) is not None
+
+
+def test_tela_sem_filtro_usa_quinzena_da_audiencia_mais_recente_nao_a_de_hoje(client, db):
+    """Segundo bug reportado pela Clara (2026-12-01, com print): logo no
+    início de uma quinzena nova (dia 1 ou 16), "a quinzena de hoje" no
+    calendário ainda não tem nenhuma audiência importada — usá-la como
+    padrão deixava o seletor de empresa vazio ao simplesmente abrir a
+    tela, e como o campo é obrigatório, travava o formulário (não dava
+    nem pra trocar de período). Usa uma data bem antiga (ano 2000) de
+    propósito: nunca vai coincidir com "hoje" em nenhuma execução real
+    dos testes, então não depende de quando o teste roda."""
+    _logar_admin(db, client)
+    empresa = get_or_create_empresa(db, "EMPRESA SO NO PASSADO")
+    db.add(Audiencia(empresa_cliente_id=empresa.id, nome_cliente="Fulano", data_recebimento=date(2000, 3, 20)))
+    db.commit()
+
+    resposta = client.get("/app/audiencias")
+
+    assert resposta.status_code == 200
+    assert "EMPRESA SO NO PASSADO" in resposta.text
+    assert 'value="2000"' in resposta.text

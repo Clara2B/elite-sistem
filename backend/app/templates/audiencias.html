@@ -40,19 +40,19 @@
         <label for="mes">Mês</label>
         <select id="mes" name="mes" required>
           {% for numero, nome in meses %}
-            <option value="{{ numero }}" {{ "selected" if filtro.mes == numero else ("selected" if not filtro.mes and numero == hoje.month else "") }}>{{ nome }}</option>
+            <option value="{{ numero }}" {{ "selected" if (filtro.mes or padrao.mes) == numero else "" }}>{{ nome }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="campo">
         <label for="ano">Ano</label>
-        <input type="number" id="ano" name="ano" value="{{ filtro.ano or hoje.year }}" required min="2020" max="2100">
+        <input type="number" id="ano" name="ano" value="{{ filtro.ano or padrao.ano }}" required min="2020" max="2100">
       </div>
       <div class="campo">
         <label for="quinzena">Quinzena</label>
         <select id="quinzena" name="quinzena" required>
-          <option value="1" {{ "selected" if filtro.quinzena == 1 else "" }}>1ª (dia 1 a 15)</option>
-          <option value="2" {{ "selected" if filtro.quinzena == 2 else "" }}>2ª (dia 16 ao fim)</option>
+          <option value="1" {{ "selected" if (filtro.quinzena or padrao.quinzena) == 1 else "" }}>1ª (dia 1 a 15)</option>
+          <option value="2" {{ "selected" if (filtro.quinzena or padrao.quinzena) == 2 else "" }}>2ª (dia 16 ao fim)</option>
         </select>
       </div>
       <button type="submit">Gerar relatório</button>

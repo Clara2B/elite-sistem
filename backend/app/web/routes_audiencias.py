@@ -23,16 +23,22 @@ router = APIRouter(prefix="/app/audiencias")
 _acesso_eximia = require_modulo_web("AUDIENCIAS")
 
 
-def _ids_empresas_com_audiencia_na_quinzena(
-    db: Session, ano: int | None, mes: int | None, quinzena: int | None,
-) -> set[int]:
-    """Quinzena de referência: a escolhida no filtro, ou a atual se nada
-    foi escolhido ainda (mesmo default já pré-selecionado na tela)."""
-    hoje = date.today()
-    periodo_ini, periodo_fim = audiencias_service.periodo_quinzenal(
-        ano or hoje.year, mes or hoje.month, quinzena or (1 if hoje.day <= 15 else 2)
-    )
-    return audiencias_service.ids_empresas_com_audiencia(db, periodo_ini, periodo_fim)
+def _periodo_padrao(db: Session, ano: int | None, mes: int | None, quinzena: int | None) -> tuple[int, int, int]:
+    """(ano, mes, quinzena) a usar: os três escolhidos explicitamente, ou —
+    se qualquer um deles ainda não foi escolhido — a quinzena da audiência
+    MAIS RECENTE registrada no sistema, não a quinzena correspondente a
+    hoje no calendário (bug relatado pela Clara, 2026-12-01): logo no
+    início de cada quinzena (dia 1 ou 16), antes da planilha daquele
+    período ser importada, "hoje" cai numa quinzena ainda vazia — e como
+    o seletor de empresa é obrigatório, uma tela carregada assim travava:
+    nenhuma empresa aparecia pra escolher, e sem escolher uma não dava
+    nem pra trocar de período pelo formulário. Sistema sem audiência
+    nenhuma ainda cai no calendário mesmo, por falta de outra
+    referência."""
+    if ano is not None and mes is not None and quinzena is not None:
+        return ano, mes, quinzena
+    referencia = audiencias_service.data_mais_recente_com_audiencia(db) or date.today()
+    return referencia.year, referencia.month, (1 if referencia.day <= 15 else 2)
 
 
 def _contexto_base(
@@ -44,12 +50,18 @@ def _contexto_base(
     # reimportação deixava o seletor de empresa de volta cheio, com todo
     # mundo — inclusive quem nunca teve audiência na quinzena de
     # referência).
-    ids_com_audiencia = _ids_empresas_com_audiencia_na_quinzena(db, ano, mes, quinzena)
+    ano_padrao, mes_padrao, quinzena_padrao = _periodo_padrao(db, ano, mes, quinzena)
+    periodo_ini, periodo_fim = audiencias_service.periodo_quinzenal(ano_padrao, mes_padrao, quinzena_padrao)
+    ids_com_audiencia = audiencias_service.ids_empresas_com_audiencia(db, periodo_ini, periodo_fim)
     return {
         "usuario": usuario,
         "menu": itens_menu(db, usuario),
         "empresas": [e for e in listar_empresas(db, apenas_ativas=False) if e.id in ids_com_audiencia],
         "hoje": date.today(),
+        # Período pré-selecionado no formulário quando a Clara ainda não
+        # escolheu nada (ver audiencias.html) — mesma quinzena usada acima
+        # pra filtrar o seletor de empresa, nunca dessincronizados.
+        "padrao": {"ano": ano_padrao, "mes": mes_padrao, "quinzena": quinzena_padrao},
         "filtro": {},
         "resultado": None,
         "audiencias": None,
