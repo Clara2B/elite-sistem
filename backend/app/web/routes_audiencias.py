@@ -23,11 +23,32 @@ router = APIRouter(prefix="/app/audiencias")
 _acesso_eximia = require_modulo_web("AUDIENCIAS")
 
 
-def _contexto_base(db: Session, usuario: Usuario) -> dict:
+def _ids_empresas_com_audiencia_na_quinzena(
+    db: Session, ano: int | None, mes: int | None, quinzena: int | None,
+) -> set[int]:
+    """Quinzena de referência: a escolhida no filtro, ou a atual se nada
+    foi escolhido ainda (mesmo default já pré-selecionado na tela)."""
+    hoje = date.today()
+    periodo_ini, periodo_fim = audiencias_service.periodo_quinzenal(
+        ano or hoje.year, mes or hoje.month, quinzena or (1 if hoje.day <= 15 else 2)
+    )
+    return audiencias_service.ids_empresas_com_audiencia(db, periodo_ini, periodo_fim)
+
+
+def _contexto_base(
+    db: Session, usuario: Usuario, ano: int | None = None, mes: int | None = None, quinzena: int | None = None,
+) -> dict:
+    # Só quem tem audiência nessa quinzena aparece no menu — a pedido da
+    # Clara (2026-11-24, reforçado em 2026-12-01: a tela de resultado do
+    # import chamava essa função sem passar por esse filtro, então uma
+    # reimportação deixava o seletor de empresa de volta cheio, com todo
+    # mundo — inclusive quem nunca teve audiência na quinzena de
+    # referência).
+    ids_com_audiencia = _ids_empresas_com_audiencia_na_quinzena(db, ano, mes, quinzena)
     return {
         "usuario": usuario,
         "menu": itens_menu(db, usuario),
-        "empresas": listar_empresas(db, apenas_ativas=False),
+        "empresas": [e for e in listar_empresas(db, apenas_ativas=False) if e.id in ids_com_audiencia],
         "hoje": date.today(),
         "filtro": {},
         "resultado": None,
@@ -49,19 +70,9 @@ def tela(
     usuario: Usuario = Depends(_acesso_eximia),
     db: Session = Depends(get_db),
 ):
-    contexto = _contexto_base(db, usuario)
+    contexto = _contexto_base(db, usuario, ano, mes, quinzena)
     contexto["mensagem"] = mensagem
     contexto["filtro"] = {"empresa": empresa, "ano": ano, "mes": mes, "quinzena": quinzena}
-
-    # Só quem tem audiência nessa quinzena aparece no menu — a pedido da
-    # Clara (2026-11-24). Sem filtro escolhido ainda, usa a quinzena atual
-    # (mesmo default de mês/ano já pré-selecionado na tela).
-    hoje = date.today()
-    periodo_ini_menu, periodo_fim_menu = audiencias_service.periodo_quinzenal(
-        ano or hoje.year, mes or hoje.month, quinzena or (1 if hoje.day <= 15 else 2)
-    )
-    ids_com_audiencia = audiencias_service.ids_empresas_com_audiencia(db, periodo_ini_menu, periodo_fim_menu)
-    contexto["empresas"] = [e for e in contexto["empresas"] if e.id in ids_com_audiencia]
 
     if empresa and ano and mes and quinzena:
         try:
@@ -90,16 +101,17 @@ async def importar(
     usuario: Usuario = Depends(_acesso_eximia),
     db: Session = Depends(get_db),
 ):
-    contexto = _contexto_base(db, usuario)
+    erro = None
+    mensagem = None
     path = None
     try:
         path = salvar_temp(arquivo)
         resumo = audiencias_service.importar_planilha(db, path)
     except ValueError as e:
-        contexto["erro"] = str(e)
+        erro = str(e)
     else:
         registrar(db, usuario, "IMPORTOU_AUDIENCIAS", entidade="audiencia", detalhes=str(resumo))
-        contexto["mensagem"] = (
+        mensagem = (
             f"{resumo.linhas_novas} linha(s) nova(s) importada(s), "
             f"{resumo.linhas_atualizadas} atualizada(s) "
             f"({resumo.linhas_ja_existentes} já existiam sem mudança)."
@@ -107,6 +119,12 @@ async def importar(
     finally:
         if path:
             remover_temp(path)
+    # Montado DEPOIS do import (não antes) de propósito: assim o filtro
+    # "só quem tem audiência na quinzena" já reflete os dados recém
+    # importados, em vez de usar a lista de antes do upload.
+    contexto = _contexto_base(db, usuario)
+    contexto["erro"] = erro
+    contexto["mensagem"] = mensagem
     return templates.TemplateResponse(request, "audiencias.html", contexto)
 
 
