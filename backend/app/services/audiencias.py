@@ -285,6 +285,19 @@ def ids_empresas_com_audiencia(db: Session, periodo_ini: date, periodo_fim: date
     return set(db.scalars(query))
 
 
+def data_mais_recente_com_audiencia(db: Session) -> date | None:
+    """Última `data_recebimento` registrada no sistema inteiro (None se não
+    houver audiência nenhuma) — usada pra escolher uma quinzena padrão que
+    tenha dado de verdade (ver routes_audiencias.py), em vez de sempre usar
+    a quinzena correspondente a hoje no calendário: essa, logo no início de
+    cada período (dia 1 ou 16, antes da planilha daquele período ser
+    importada), fica vazia e deixava a tela de Audiências parecendo
+    quebrada pra Clara (2026-12-01) — nem uma empresa aparecia no seletor,
+    e sendo ele obrigatório, não dava nem pra trocar de período pelo
+    formulário."""
+    return db.scalar(select(func.max(Audiencia.data_recebimento)))
+
+
 def gerar_relatorio(
     db: Session,
     empresa_nome: str,
